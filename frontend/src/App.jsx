@@ -24,6 +24,8 @@ export default function App() {
   const [verification, setVerification] = useState(null);
   const [connected, setConnected] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [applied, setApplied] = useState(null);
 
   async function load() {
     try {
@@ -44,6 +46,30 @@ export default function App() {
       setVerification(result);
     } catch {
       setVerification({ status: "UNAVAILABLE", reason: "Backend not reachable" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function simulate(finding) {
+    const permId = finding.permission_id ?? 1;
+    const res = await fetch(
+      `${API}/fix/preview?user=${encodeURIComponent(finding.user)}&permission_id=${permId}`
+    ).then((r) => r.json());
+    setPreview({ finding, permId, ...res });
+  }
+
+  async function apply() {
+    if (!preview) return;
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `${API}/fix/apply?user=${encodeURIComponent(preview.finding.user)}&permission_id=${preview.permId}`,
+        { method: "POST" }
+      ).then((r) => r.json());
+      setApplied(res);
+      setPreview(null);
+      await load();
     } finally {
       setBusy(false);
     }
@@ -116,7 +142,6 @@ export default function App() {
               <div className="stat-note">Access that breaks policy</div>
             </div>
           </Glass>
-
           <Glass className="span-4">
             <div className="stat">
               <div className="stat-label">Audit entries</div>
@@ -124,7 +149,6 @@ export default function App() {
               <div className="stat-note">Recorded security actions</div>
             </div>
           </Glass>
-
           <Glass className="span-4">
             <div className="stat">
               <div className="stat-label">Ledger integrity</div>
@@ -159,6 +183,12 @@ export default function App() {
               </div>
             </div>
             <div className="card-body">
+              {applied && (
+                <div className="verify">
+                  <strong>FIX APPLIED</strong>
+                  <span>Removed {applied.removed.action} permission. The change is recorded in the audit ledger.</span>
+                </div>
+              )}
               {findings.length === 0 && <div className="empty">No violations found.</div>}
               {findings.map((f, i) => (
                 <div key={i} className="finding">
@@ -177,8 +207,44 @@ export default function App() {
                       );
                     })}
                   </div>
+                  <div style={{ marginTop: 16 }}>
+                    <button className="btn btn-primary" onClick={() => simulate(f)}>Simulate fix</button>
+                  </div>
                 </div>
               ))}
+
+              {preview && (
+                <div className="panel" style={{ padding: 24, marginTop: 8 }}>
+                  <div className="card-title">Proposed fix for {label(`user:${preview.finding.user}`) === preview.finding.user ? preview.finding.user : preview.finding.user}</div>
+                  <div className="card-sub">Removes only the inherited admin right. Legitimate access is kept.</div>
+                  <div className="grid" style={{ marginTop: 18, gap: 16 }}>
+                    <div className="span-4">
+                      <div className="stat-label">Before</div>
+                      {Object.entries(preview.before).map(([res, acts]) => (
+                        <div key={res} className="chip" style={{ display: "inline-block", margin: "6px 6px 0 0" }}>{res}: {acts.join(", ")}</div>
+                      ))}
+                    </div>
+                    <div className="span-4">
+                      <div className="stat-label">After</div>
+                      {Object.entries(preview.after).map(([res, acts]) => (
+                        <div key={res} className="chip" style={{ display: "inline-block", margin: "6px 6px 0 0" }}>{res}: {acts.join(", ")}</div>
+                      ))}
+                    </div>
+                    <div className="span-4">
+                      <div className="stat-label">Lost access</div>
+                      {Object.entries(preview.lost_access).map(([res, acts]) => (
+                        <div key={res} className="chip risk" style={{ display: "inline-block", margin: "6px 6px 0 0" }}>{res}: {acts.join(", ")}</div>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 12, marginTop: 22 }}>
+                    <button className="btn btn-primary" onClick={apply} disabled={busy}>
+                      {busy ? "Applying..." : "Approve and apply"}
+                    </button>
+                    <button className="btn btn-ghost" onClick={() => setPreview(null)}>Cancel</button>
+                  </div>
+                </div>
+              )}
             </div>
           </Glass>
 
