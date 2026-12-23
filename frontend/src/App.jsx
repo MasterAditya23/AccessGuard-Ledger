@@ -25,7 +25,7 @@ export default function App() {
   const [verification, setVerification] = useState(null);
   const [connected, setConnected] = useState(true);
   const [live, setLive] = useState(false);
-  const [lastEvent, setLastEvent] = useState(null);
+  const [alert, setAlert] = useState(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [applied, setApplied] = useState(null);
@@ -49,6 +49,31 @@ export default function App() {
       setVerification(result);
     } catch {
       setVerification({ status: "UNAVAILABLE", reason: "Backend not reachable" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function simulateAttack() {
+    setBusy(true);
+    try {
+      const result = await fetch(`${API}/demo/attack`, { method: "POST" }).then((r) => r.json());
+      setVerification(result);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetDemo() {
+    setBusy(true);
+    try {
+      await fetch(`${API}/demo/reset`, { method: "POST" });
+      setVerification(null);
+      setAlert(null);
+      setApplied(null);
+      setPreview(null);
+      await load();
     } finally {
       setBusy(false);
     }
@@ -85,7 +110,12 @@ export default function App() {
     ws.onopen = () => setLive(true);
     ws.onclose = () => setLive(false);
     ws.onmessage = (e) => {
-      setLastEvent(JSON.parse(e.data));
+      const msg = JSON.parse(e.data);
+      if (msg.type === "TAMPER_DETECTED") {
+        setAlert(msg);
+        setVerification({ status: msg.status, broken_at_sequence: msg.broken_at_sequence, reason: msg.reason });
+      }
+      if (msg.type === "DEMO_RESET") setAlert(null);
       load();
     };
 
@@ -103,6 +133,7 @@ export default function App() {
 
   const verified = verification?.status === "VERIFIED";
   const failed = verification && !verified;
+  const brokenAt = verification?.broken_at_sequence;
 
   return (
     <>
@@ -124,11 +155,6 @@ export default function App() {
             <a href="#ledger">Audit ledger</a>
           </div>
           <div className="right">
-            {lastEvent && (
-              <span className="status on" style={{ background: "transparent" }}>
-                Last live event: {lastEvent.type}
-              </span>
-            )}
             <span className={`status ${live ? "on" : "off"}`}>
               <span className="pulse" />
               {live ? "Live updates on" : "Live updates off"}
@@ -139,6 +165,12 @@ export default function App() {
           </div>
         </Glass>
 
+        {alert && (
+          <div className="notice" style={{ fontWeight: 600 }}>
+            TAMPER DETECTED. The ledger chain is broken at entry {alert.broken_at_sequence}. Reason: {alert.reason}.
+          </div>
+        )}
+
         <section className="hero rise d1">
           <div>
             <div className="eyebrow">Access governance</div>
@@ -148,7 +180,11 @@ export default function App() {
               and proves the audit history has not been changed.
             </p>
           </div>
-          <button className="btn btn-ghost" onClick={load}>Refresh data</button>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <button className="btn btn-ghost" onClick={load}>Refresh data</button>
+            <button className="btn btn-ghost" onClick={resetDemo} disabled={busy}>Restore clean state</button>
+            <button className="btn btn-primary" onClick={simulateAttack} disabled={busy}>Simulate attack</button>
+          </div>
         </section>
 
         {!connected && (
@@ -288,19 +324,24 @@ export default function App() {
                   <span>
                     {verified
                       ? `${verification.entries_checked} entries checked. Every fingerprint matches and the chain is unbroken.`
-                      : `${verification.reason}${verification.broken_at_sequence ? ` at entry ${verification.broken_at_sequence}` : ""}.`}
+                      : `${verification.reason}${brokenAt ? ` at entry ${brokenAt}` : ""}.`}
                   </span>
                 </div>
               )}
-              {ledger.map((e) => (
-                <div key={e.sequence} className="entry">
-                  <span className="seq">{String(e.sequence).padStart(2, "0")}</span>
-                  <div>
-                    <div className="action">{e.action}</div>
-                    <div className="hash">{e.entry_hash}</div>
+              {ledger.map((e) => {
+                const isBroken = brokenAt === e.sequence;
+                return (
+                  <div key={e.sequence} className="entry" style={isBroken ? { borderColor: "rgba(225,29,72,0.6)", background: "#ffe4e6" } : undefined}>
+                    <span className="seq">{String(e.sequence).padStart(2, "0")}</span>
+                    <div>
+                      <div className="action">
+                        {e.action}{isBroken && <span className="tag-broken"> BROKEN</span>}
+                      </div>
+                      <div className="hash">{e.entry_hash}</div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Glass>
         </section>
