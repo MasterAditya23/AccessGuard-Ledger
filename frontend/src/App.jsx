@@ -4,6 +4,7 @@ import AccessMap3D from "./components/AccessMap3D";
 import { label } from "./labels";
 
 const API = "http://127.0.0.1:8000/api";
+const WS = "ws://127.0.0.1:8000/api/ws/events";
 
 function Glass({ className = "", children, ...rest }) {
   function track(e) {
@@ -23,6 +24,8 @@ export default function App() {
   const [ledger, setLedger] = useState([]);
   const [verification, setVerification] = useState(null);
   const [connected, setConnected] = useState(true);
+  const [live, setLive] = useState(false);
+  const [lastEvent, setLastEvent] = useState(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [applied, setApplied] = useState(null);
@@ -77,13 +80,25 @@ export default function App() {
 
   useEffect(() => {
     load();
+
+    const ws = new WebSocket(WS);
+    ws.onopen = () => setLive(true);
+    ws.onclose = () => setLive(false);
+    ws.onmessage = (e) => {
+      setLastEvent(JSON.parse(e.data));
+      load();
+    };
+
     function move(e) {
       const root = document.documentElement;
       root.style.setProperty("--px", (e.clientX / window.innerWidth - 0.5).toFixed(3));
       root.style.setProperty("--py", (e.clientY / window.innerHeight - 0.5).toFixed(3));
     }
     window.addEventListener("pointermove", move);
-    return () => window.removeEventListener("pointermove", move);
+    return () => {
+      ws.close();
+      window.removeEventListener("pointermove", move);
+    };
   }, []);
 
   const verified = verification?.status === "VERIFIED";
@@ -109,8 +124,16 @@ export default function App() {
             <a href="#ledger">Audit ledger</a>
           </div>
           <div className="right">
-            <span className={`status ${connected ? "on" : "off"}`}>
+            {lastEvent && (
+              <span className="status on" style={{ background: "transparent" }}>
+                Last live event: {lastEvent.type}
+              </span>
+            )}
+            <span className={`status ${live ? "on" : "off"}`}>
               <span className="pulse" />
+              {live ? "Live updates on" : "Live updates off"}
+            </span>
+            <span className={`status ${connected ? "on" : "off"}`}>
               {connected ? "Backend online" : "Backend offline"}
             </span>
           </div>
@@ -215,7 +238,7 @@ export default function App() {
 
               {preview && (
                 <div className="panel" style={{ padding: 24, marginTop: 8 }}>
-                  <div className="card-title">Proposed fix for {label(`user:${preview.finding.user}`) === preview.finding.user ? preview.finding.user : preview.finding.user}</div>
+                  <div className="card-title">Proposed fix for {preview.finding.user}</div>
                   <div className="card-sub">Removes only the inherited admin right. Legitimate access is kept.</div>
                   <div className="grid" style={{ marginTop: 18, gap: 16 }}>
                     <div className="span-4">

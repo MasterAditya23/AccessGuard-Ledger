@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Depends, HTTPException
+﻿from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 from app.database.connection import get_db
 from app.database.models import User, Resource
@@ -7,8 +7,19 @@ from app.core.inheritance import find_access_paths
 from app.core.policy_engine import run_scan
 from app.core.remediation import simulate_fix
 from app.ledger.hash_chain import LedgerEntry, verify_chain, append_entry
+from app.realtime.manager import manager
 
 router = APIRouter(prefix="/api")
+
+
+@router.websocket("/ws/events")
+async def events(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
 
 
 @router.get("/scan")
@@ -38,7 +49,7 @@ def fix_preview(user: str, permission_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/fix/apply")
-def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)):
+async def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)):
     u = db.query(User).filter_by(username=user).first()
     perm = db.query(Permission).filter_by(id=permission_id).first()
     if u is None or perm is None:
@@ -53,14 +64,17 @@ def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)):
     }
     db.delete(perm)
     db.commit()
-
     append_entry(db, "REMEDIATION_APPLIED", {"user": user, **removed})
+
+    await manager.broadcast({"type": "REMEDIATION_APPLIED", "user": user, "action": perm.action})
     return {"status": "applied", "removed": removed}
 
 
 @router.post("/ledger/verify")
-def ledger_verify(db: Session = Depends(get_db)):
-    return verify_chain(db)
+async def ledger_verify(db: Session = Depends(get_db)):
+    result = verify_chain(db)
+    await manager.broadcast({"type": "LEDGER_VERIFIED", "status": result["status"]})
+    return result
 
 
 @router.get("/ledger")
