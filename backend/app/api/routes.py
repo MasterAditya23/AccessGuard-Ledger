@@ -6,8 +6,10 @@ from app.database.access_models import Permission
 from app.core.inheritance import find_access_paths
 from app.core.policy_engine import run_scan
 from app.core.remediation import simulate_fix
+from app.core.naming import name_for
 from app.ledger.hash_chain import LedgerEntry, verify_chain, append_entry
 from app.realtime.manager import manager
+from app.demo import simulate_attack, reset_demo
 
 router = APIRouter(prefix="/api")
 
@@ -25,6 +27,8 @@ async def events(websocket: WebSocket):
 @router.get("/scan")
 def scan(db: Session = Depends(get_db)):
     findings = run_scan(db)
+    for f in findings:
+        f["path_names"] = [name_for(p, db) for p in f["path"]]
     return {"count": len(findings), "findings": findings}
 
 
@@ -54,7 +58,6 @@ async def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)
     perm = db.query(Permission).filter_by(id=permission_id).first()
     if u is None or perm is None:
         raise HTTPException(status_code=404, detail="User or permission not found")
-
     removed = {
         "permission_id": perm.id,
         "subject_type": perm.subject_type,
@@ -65,7 +68,6 @@ async def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)
     db.delete(perm)
     db.commit()
     append_entry(db, "REMEDIATION_APPLIED", {"user": user, **removed})
-
     await manager.broadcast({"type": "REMEDIATION_APPLIED", "user": user, "action": perm.action})
     return {"status": "applied", "removed": removed}
 
@@ -85,3 +87,17 @@ def ledger_list(db: Session = Depends(get_db)):
          "timestamp": e.timestamp, "entry_hash": e.entry_hash}
         for e in entries
     ]
+
+
+@router.post("/demo/attack")
+async def demo_attack():
+    result = simulate_attack()
+    await manager.broadcast({"type": "TAMPER_DETECTED", "status": result.get("status"), "broken_at_sequence": result.get("broken_at_sequence"), "reason": result.get("reason")})
+    return result
+
+
+@router.post("/demo/reset")
+async def demo_reset():
+    reset_demo()
+    await manager.broadcast({"type": "DEMO_RESET"})
+    return {"status": "reset"}
