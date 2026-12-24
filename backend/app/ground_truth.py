@@ -2,6 +2,7 @@
     "risky": [
         ("rahul", "Financial Records", "admin"),
         ("arjun", "Customer Data", "admin"),
+        ("kiran", "Customer Data", "admin"),
     ],
     "legitimate": [
         ("rahul", "Dev Tools", "write"),

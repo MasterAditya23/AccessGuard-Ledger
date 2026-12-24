@@ -17,14 +17,15 @@ def load_demo():
         db.commit()
 
         people = {
-            name: User(username=name, department=dept)
-            for name, dept in [
-                ("rahul", "Engineering"),
-                ("meera", "Engineering"),
-                ("priya", "Finance"),
-                ("arjun", "Operations"),
-                ("sana", "Operations"),
-                ("vikram", "Operations"),
+            name: User(username=name, department=dept, is_active=active)
+            for name, dept, active in [
+                ("rahul", "Engineering", True),
+                ("meera", "Engineering", True),
+                ("priya", "Finance", True),
+                ("arjun", "Operations", True),
+                ("sana", "Operations", True),
+                ("vikram", "Operations", True),
+                ("kiran", "Operations", False),
             ]
         }
         db.add_all(people.values())
@@ -61,6 +62,7 @@ def load_demo():
         memberships = [
             ("rahul", "Dev Team"), ("meera", "QA Team"), ("priya", "Finance Team"),
             ("arjun", "Ops Team"), ("sana", "HR Team"), ("vikram", "Support Team"),
+            ("kiran", "Ops Team"),
         ]
         for user_name, group_name in memberships:
             db.add(UserGroup(user_id=people[user_name].id, group_id=groups[group_name].id))
