@@ -7,11 +7,15 @@ from app.core.inheritance import find_access_paths
 from app.core.policy_engine import run_scan
 from app.core.remediation import simulate_fix
 from app.core.naming import name_for
-from app.ledger.hash_chain import LedgerEntry, verify_chain, append_entry
+from app.ledger.hash_chain import LedgerEntry, append_entry
+from app.ledger.external import verify_external, publish_head, genesis_hash
+from app.anchor import client
 from app.realtime.manager import manager
-from app.demo import simulate_attack, reset_demo
+from app.demo import simulate_attack, simulate_full_rewrite, reset_demo
 
 router = APIRouter(prefix="/api")
+
+BAD_STATES = {"FAILED", "ANCHOR_MISMATCH", "INCOMPLETE_HISTORY"}
 
 
 @router.websocket("/ws/events")
@@ -68,14 +72,23 @@ async def fix_apply(user: str, permission_id: int, db: Session = Depends(get_db)
     db.delete(perm)
     db.commit()
     append_entry(db, "REMEDIATION_APPLIED", {"user": user, **removed})
-    await manager.broadcast({"type": "REMEDIATION_APPLIED", "user": user, "action": perm.action})
-    return {"status": "applied", "removed": removed}
+    anchor = publish_head(db)
+    await manager.broadcast({"type": "REMEDIATION_APPLIED", "user": user, "action": removed["action"]})
+    return {"status": "applied", "removed": removed, "anchor_published": anchor.get("ok", False)}
 
 
 @router.post("/ledger/verify")
 async def ledger_verify(db: Session = Depends(get_db)):
-    result = verify_chain(db)
-    await manager.broadcast({"type": "LEDGER_VERIFIED", "status": result["status"]})
+    result = verify_external(db)
+    if result["status"] in BAD_STATES:
+        await manager.broadcast({
+            "type": "TAMPER_DETECTED",
+            "status": result["status"],
+            "broken_at_sequence": result.get("broken_at_sequence"),
+            "reason": result.get("reason"),
+        })
+    else:
+        await manager.broadcast({"type": "LEDGER_VERIFIED", "status": result["status"]})
     return result
 
 
@@ -92,12 +105,39 @@ def ledger_list(db: Session = Depends(get_db)):
 @router.post("/demo/attack")
 async def demo_attack():
     result = simulate_attack()
-    await manager.broadcast({"type": "TAMPER_DETECTED", "status": result.get("status"), "broken_at_sequence": result.get("broken_at_sequence"), "reason": result.get("reason")})
+    await manager.broadcast({
+        "type": "TAMPER_DETECTED",
+        "status": result.get("status"),
+        "broken_at_sequence": result.get("broken_at_sequence"),
+        "reason": result.get("reason"),
+    })
     return result
+
+
+@router.post("/demo/rewrite")
+def demo_rewrite():
+    return simulate_full_rewrite()
 
 
 @router.post("/demo/reset")
 async def demo_reset():
-    reset_demo()
+    result = reset_demo()
     await manager.broadcast({"type": "DEMO_RESET"})
-    return {"status": "reset"}
+    return result
+
+
+@router.get("/anchor/status")
+def anchor_status(db: Session = Depends(get_db)):
+    g = genesis_hash(db)
+    try:
+        client.public_key()
+        reachable = True
+    except client.AnchorUnavailable:
+        reachable = False
+    cps = client.checkpoints(g) if (reachable and g) else []
+    return {"reachable": reachable, "checkpoints": len(cps), "latest": cps[-1] if cps else None}
+
+
+@router.post("/anchor/publish")
+def anchor_publish(db: Session = Depends(get_db)):
+    return publish_head(db)
