@@ -34,6 +34,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [applied, setApplied] = useState(null);
+    const [note, setNote] = useState(null);
 
   async function load() {
     try {

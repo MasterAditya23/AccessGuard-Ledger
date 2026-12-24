@@ -1,9 +1,28 @@
 ﻿from sqlalchemy.orm import Session
 from app.database.models import User, Resource
+from app.database.access_models import Permission
 from app.core.inheritance import find_access_paths
 
 RULE_ADMIN = "NO_INHERITED_ADMIN_ON_HIGH_SENSITIVITY"
 RULE_INACTIVE = "NO_ACCESS_FOR_INACTIVE_ACCOUNT"
+
+
+def granting_permission_id(db, path, resource_id, action):
+    """Finds the permission that grants access: the grant on the group just before the resource."""
+    if len(path) < 3:
+        return None
+    token = path[-2]
+    if not token.startswith("group:"):
+        return None
+    group_id = int(token.split(":")[1])
+    perm = db.query(Permission).filter_by(
+        subject_type="group",
+        subject_id=group_id,
+        resource_id=resource_id,
+        action=action,
+        effect="allow",
+    ).first()
+    return perm.id if perm else None
 
 
 def check_admin_violation(db: Session, user: User, resource: Resource) -> dict | None:
@@ -18,6 +37,7 @@ def check_admin_violation(db: Session, user: User, resource: Resource) -> dict |
                 "user": user.username,
                 "resource": resource.name,
                 "permission": "admin",
+                "permission_id": granting_permission_id(db, p["path"], resource.id, "admin"),
                 "path": p["path"],
                 "explanation": f"{user.username} has admin access to {resource.name} through inherited group membership.",
             }
@@ -36,6 +56,7 @@ def check_inactive_access(db: Session, user: User, resource: Resource) -> dict |
                 "user": user.username,
                 "resource": resource.name,
                 "permission": p["action"],
+                "permission_id": granting_permission_id(db, p["path"], resource.id, p["action"]),
                 "path": p["path"],
                 "explanation": f"{user.username} is inactive but still has {p['action']} access to {resource.name}.",
             }
