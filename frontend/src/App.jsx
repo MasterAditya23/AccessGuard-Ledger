@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import "./index.css";
 import AccessMap3D from "./components/AccessMap3D";
+import MetricsPanel from "./components/MetricsPanel";
 
 const API = "http://127.0.0.1:8000/api";
 const WS = "ws://127.0.0.1:8000/api/ws/events";
@@ -310,7 +311,16 @@ export default function App() {
               )}
             </div>
           </Glass>
-
+               
+               <Glass id="metrics" className="span-12">
+  <div className="card-head">
+    <div>
+      <div className="card-title">Measured results</div>
+      <div className="card-sub">How well AccessGuard finds inherited access, compared with a basic checker.</div>
+    </div>
+  </div>
+  <MetricsPanel />
+</Glass>
           <Glass id="ledger" className="span-12">
             <div className="card-head">
               <div>
