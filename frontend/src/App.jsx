@@ -1,7 +1,6 @@
 ﻿import { useEffect, useState } from "react";
 import "./index.css";
 import AccessMap3D from "./components/AccessMap3D";
-import { label } from "./labels";
 
 const API = "http://127.0.0.1:8000/api";
 const WS = "ws://127.0.0.1:8000/api/ws/events";
@@ -17,6 +16,11 @@ function Glass({ className = "", children, ...rest }) {
       {children}
     </div>
   );
+}
+
+function failureMessage(v) {
+  const reason = v.reason || "The ledger chain does not match its fingerprints";
+  return v.broken_at_sequence ? `${reason} at entry ${v.broken_at_sequence}.` : `${reason}.`;
 }
 
 export default function App() {
@@ -167,7 +171,7 @@ export default function App() {
 
         {alert && (
           <div className="notice" style={{ fontWeight: 600 }}>
-            TAMPER DETECTED. The ledger chain is broken at entry {alert.broken_at_sequence}. Reason: {alert.reason}.
+            TAMPER DETECTED. {failureMessage(alert)}
           </div>
         )}
 
@@ -256,11 +260,11 @@ export default function App() {
                     <span className="finding-title">{f.explanation}</span>
                   </div>
                   <div className="chain">
-                    {f.path.map((id, j) => {
-                      const isLast = j === f.path.length - 1;
+                    {f.path_names.map((name, j) => {
+                      const isLast = j === f.path_names.length - 1;
                       return (
-                        <span key={`${id}-${j}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span className={`chip ${isLast ? "risk" : ""}`}>{label(id)}</span>
+                        <span key={`${name}-${j}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className={`chip ${isLast ? "risk" : ""}`}>{name}</span>
                           {!isLast && <span className="arrow">{"\u2192"}</span>}
                         </span>
                       );
@@ -324,7 +328,7 @@ export default function App() {
                   <span>
                     {verified
                       ? `${verification.entries_checked} entries checked. Every fingerprint matches and the chain is unbroken.`
-                      : `${verification.reason}${brokenAt ? ` at entry ${brokenAt}` : ""}.`}
+                      : failureMessage(verification)}
                   </span>
                 </div>
               )}
