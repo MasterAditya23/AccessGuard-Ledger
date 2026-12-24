@@ -70,6 +70,18 @@ export default function App() {
     }
   }
 
+  async function simulateRewrite() {
+    setBusy(true);
+    try {
+      await fetch(`${API}/demo/rewrite`, { method: "POST" });
+      const result = await fetch(`${API}/ledger/verify`, { method: "POST" }).then((r) => r.json());
+      setVerification(result);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function resetDemo() {
     setBusy(true);
     try {
@@ -157,6 +169,7 @@ export default function App() {
           <div className="nav-links">
             <a href="#map">Access map</a>
             <a href="#findings">Findings</a>
+            <a href="#metrics">Results</a>
             <a href="#ledger">Audit ledger</a>
           </div>
           <div className="right">
@@ -189,6 +202,7 @@ export default function App() {
             <button className="btn btn-ghost" onClick={load}>Refresh data</button>
             <button className="btn btn-ghost" onClick={resetDemo} disabled={busy}>Restore clean state</button>
             <button className="btn btn-primary" onClick={simulateAttack} disabled={busy}>Simulate attack</button>
+            <button className="btn btn-primary" onClick={simulateRewrite} disabled={busy}>Simulate full rewrite</button>
           </div>
         </section>
 
@@ -311,21 +325,22 @@ export default function App() {
               )}
             </div>
           </Glass>
-               
-               <Glass id="metrics" className="span-12">
-  <div className="card-head">
-    <div>
-      <div className="card-title">Measured results</div>
-      <div className="card-sub">How well AccessGuard finds inherited access, compared with a basic checker.</div>
-    </div>
-  </div>
-  <MetricsPanel />
-</Glass>
+
+          <Glass id="metrics" className="span-12">
+            <div className="card-head">
+              <div>
+                <div className="card-title">Measured results</div>
+                <div className="card-sub">How well AccessGuard finds inherited access, compared with a basic checker.</div>
+              </div>
+            </div>
+            <MetricsPanel />
+          </Glass>
+
           <Glass id="ledger" className="span-12">
             <div className="card-head">
               <div>
                 <div className="card-title">Audit ledger</div>
-                <div className="card-sub">Each entry is fingerprinted with SHA-256 and linked to the one before it.</div>
+                <div className="card-sub">Each entry is fingerprinted with SHA-256, linked to the one before it, and checked against an external notary.</div>
               </div>
               <button className="btn btn-primary" onClick={verify} disabled={busy}>
                 {busy ? "Checking..." : "Verify integrity"}
@@ -334,12 +349,17 @@ export default function App() {
             <div className="card-body">
               {verification && (
                 <div className={`verify ${verified ? "" : "bad"}`}>
-                  <strong>{verification.status}</strong>
-                  <span>
-                    {verified
-                      ? `${verification.entries_checked} entries checked. Every fingerprint matches and the chain is unbroken.`
-                      : failureMessage(verification)}
-                  </span>
+                  <div>
+                    <div className="card-sub" style={{ marginBottom: 6 }}>
+                      {verification.layer === "external" ? "Checked against the external notary" : "Checked inside the local ledger only"}
+                    </div>
+                    <strong>{verification.status}</strong>{" "}
+                    <span>
+                      {verified
+                        ? `${verification.entries_checked} entries checked. Every fingerprint matches the notary's record.`
+                        : failureMessage(verification)}
+                    </span>
+                  </div>
                 </div>
               )}
               {ledger.map((e) => {
